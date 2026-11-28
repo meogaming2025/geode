@@ -48,7 +48,6 @@ protected:
         m_popupWidth = width;
         m_popupHeight = height;
 
-        // Ẩn nút đóng cũ nếu có để đặt nút X đúng góc trên bên phải
         if (m_closeBtn) {
             m_closeBtn->setVisible(false);
         }
@@ -60,18 +59,32 @@ protected:
         closeMenu->setID("zapbot-close-menu"_spr);
         closeMenu->setPosition({ 0.f, 0.f });
 
+        // Nút bấm khung ô vuông có nền tối, viền sáng và chữ X ở giữa
+        auto btnBox = CCLayerColor::create({ 25, 25, 25, 240 }, 24.f, 24.f);
+        btnBox->ignoreAnchorPointForPosition(false);
+        btnBox->setAnchorPoint({ 0.5f, 0.5f });
+        btnBox->setContentSize({ 24.f, 24.f });
+
+        auto btnBorder = CCLayerColor::create({ 255, 255, 255, 220 }, 26.f, 26.f);
+        btnBorder->ignoreAnchorPointForPosition(false);
+        btnBorder->setAnchorPoint({ 0.5f, 0.5f });
+        btnBorder->setPosition({ 12.f, 12.f });
+        btnBox->addChild(btnBorder, -1);
+
         auto xLabel = CCLabelBMFont::create("X", "bigFont.fnt");
-        xLabel->setScale(0.75f);
+        xLabel->setScale(0.55f);
+        xLabel->setPosition({ 12.f, 12.f });
+        btnBox->addChild(xLabel, 2);
 
         auto closeBtn = CCMenuItemSpriteExtra::create(
-            xLabel,
+            btnBox,
             this,
             menu_selector(ZapbotTestPopup::onCloseBtn)
         );
         closeBtn->setID("zapbot-close-btn"_spr);
         closeBtn->setPosition({
-            center.x + (m_popupWidth * 0.5f) - 18.f,
-            center.y + (m_popupHeight * 0.5f) - 18.f
+            center.x + (m_popupWidth * 0.5f) - 12.f,
+            center.y + (m_popupHeight * 0.5f) - 12.f
         });
 
         closeMenu->addChild(closeBtn);
