@@ -1,23 +1,17 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
-#include <filesystem>
 #include <optional>
 #include <string>
-#include <system_error>
 
 using namespace geode::prelude;
-namespace fs = std::filesystem;
 
-static std::optional<fs::path> getZapMacrosDir() {
+static std::optional<asp::fs::Path> getZapMacrosDir() {
     auto dir = Mod::get()->getSaveDir() / "zapmacros";
-    std::error_code ec;
-
-    if (!fs::exists(dir, ec)) {
-        if (!fs::create_directories(dir, ec)) {
-            log::error("Cannot create zapmacros folder: {}", ec.message());
-            return std::nullopt;
-        }
+    auto res = file::createDirectoryAll(dir);
+    if (!res) {
+        log::error("Cannot create zapmacros folder: {}", res.unwrapErr());
+        return std::nullopt;
     }
     return dir;
 }
@@ -31,7 +25,7 @@ static bool saveMacroFile(const std::string& fileName, const std::string& data) 
     auto filePath = *folderOpt / fileName;
     auto res = utils::file::writeString(filePath, data);
     if (!res) {
-        log::error("Failed to write macro {}: {}", filePath.string(), res.unwrapErr());
+        log::error("Failed to write macro {}: {}", filePath.c_str(), res.unwrapErr());
         return false;
     }
     return true;
@@ -39,10 +33,20 @@ static bool saveMacroFile(const std::string& fileName, const std::string& data) 
 
 class ZapbotTestPopup : public geode::Popup {
 protected:
-    bool setup() override {
-        if (m_closeBtn) {
-            m_closeBtn->setPosition({ 18.f, m_size.height - 18.f });
+    bool init(float width, float height) {
+        if (!Popup::init(width, height)) {
+            return false;
         }
+
+        // Giữ chỉ khung chữ nhật đơn giản và nút X ở góc trên bên trái
+        if (m_bgLayer) {
+            m_bgLayer->setContentSize({ width, height });
+        }
+
+        if (m_closeBtn) {
+            m_closeBtn->setPosition({ 18.f, height - 18.f });
+        }
+
         getZapMacrosDir();
         return true;
     }
@@ -50,7 +54,7 @@ protected:
 public:
     static ZapbotTestPopup* create() {
         auto ret = new ZapbotTestPopup();
-        if (ret && ret->initAnchored(340.f, 220.f)) {
+        if (ret && ret->init(340.f, 220.f)) {
             ret->autorelease();
             return ret;
         }
@@ -87,6 +91,8 @@ class $modify(ZapbotPauseLayer, PauseLayer) {
     }
 
     void onOpenZapbotUI(CCObject*) {
-        ZapbotTestPopup::create()->show();
+        if (auto popup = ZapbotTestPopup::create()) {
+            popup->show();
+        }
     }
 };
