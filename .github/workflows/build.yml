@@ -6,20 +6,42 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-android:
-    runs-on: ubuntu-latest
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+          - name: Android32
+            os: ubuntu-latest
+            target: Android32
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Geode CLI
-        uses: geode-sdk/setup-geode@v2
+      - name: Build Geode Mod (${{ matrix.name }})
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: ${{ matrix.target }}
+          sdk: v6.0.0
+          combine: true
 
-      - name: Build Android (arm64-v8a)
-        run: geode build --platform android64
+  combine:
+    name: Combine .geode package
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Combine platform binaries
+        uses: geode-sdk/build-geode-mod/combine@main
+        id: combine
 
-      - name: Upload .geode artifact
+      - name: Upload combined .geode
         uses: actions/upload-artifact@v4
         with:
-          name: ZAPbot-android64-geode
-          path: build/meogaming2025.zapbot.geode
+          name: ZAPbot-android-universal
+          path: ${{ steps.combine.outputs.build-output }}
