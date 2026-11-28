@@ -61,12 +61,14 @@ public:
 class $modify(ZapbotPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
+        getZapMacrosDir();
 
         auto blackBox = CCLayerColor::create({ 0, 0, 0, 255 }, 36.f, 36.f);
         blackBox->ignoreAnchorPointForPosition(false);
         blackBox->setAnchorPoint({ 0.5f, 0.5f });
+        blackBox->setContentSize({ 36.f, 36.f });
 
-        auto border = CCLayerColor::create({ 255, 255, 255, 180 }, 38.f, 38.f);
+        auto border = CCLayerColor::create({ 255, 255, 255, 220 }, 38.f, 38.f);
         border->ignoreAnchorPointForPosition(false);
         border->setAnchorPoint({ 0.5f, 0.5f });
         border->setPosition({ 18.f, 18.f });
@@ -82,6 +84,14 @@ class $modify(ZapbotPauseLayer, PauseLayer) {
         if (auto rightMenu = this->getChildByID("right-button-menu")) {
             rightMenu->addChild(btn);
             rightMenu->updateLayout();
+        } else {
+            auto winSize = CCDirector::sharedDirector()->getWinSize();
+            auto fallbackMenu = CCMenu::create();
+            fallbackMenu->setID("zapbot-fallback-menu"_spr);
+            fallbackMenu->setPosition({ 0.f, 0.f });
+            btn->setPosition({ winSize.width - 34.f, winSize.height * 0.62f });
+            fallbackMenu->addChild(btn);
+            this->addChild(fallbackMenu, 10);
         }
     }
 
