@@ -33,14 +33,49 @@ static bool saveMacroFile(const std::string& fileName, const std::string& data) 
 
 class ZapbotTestPopup : public geode::Popup {
 protected:
+    float m_popupWidth = 460.f;
+    float m_popupHeight = 260.f;
+
+    void onCloseBtn(CCObject*) {
+        this->onClose(nullptr);
+    }
+
     bool init(float width, float height) {
         if (!Popup::init(width, height)) {
             return false;
         }
 
+        m_popupWidth = width;
+        m_popupHeight = height;
+
+        // Ẩn nút đóng cũ nếu có để đặt nút X đúng góc trên bên phải
         if (m_closeBtn) {
-            m_closeBtn->setPosition({ 18.f, height - 18.f });
+            m_closeBtn->setVisible(false);
         }
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
+
+        auto closeMenu = CCMenu::create();
+        closeMenu->setID("zapbot-close-menu"_spr);
+        closeMenu->setPosition({ 0.f, 0.f });
+
+        auto xLabel = CCLabelBMFont::create("X", "bigFont.fnt");
+        xLabel->setScale(0.75f);
+
+        auto closeBtn = CCMenuItemSpriteExtra::create(
+            xLabel,
+            this,
+            menu_selector(ZapbotTestPopup::onCloseBtn)
+        );
+        closeBtn->setID("zapbot-close-btn"_spr);
+        closeBtn->setPosition({
+            center.x + (m_popupWidth * 0.5f) - 18.f,
+            center.y + (m_popupHeight * 0.5f) - 18.f
+        });
+
+        closeMenu->addChild(closeBtn);
+        this->addChild(closeMenu, 20);
 
         getZapMacrosDir();
         return true;
@@ -49,7 +84,7 @@ protected:
 public:
     static ZapbotTestPopup* create() {
         auto ret = new ZapbotTestPopup();
-        if (ret && ret->init(340.f, 220.f)) {
+        if (ret && ret->init(460.f, 260.f)) {
             ret->autorelease();
             return ret;
         }
