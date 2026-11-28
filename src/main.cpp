@@ -38,11 +38,6 @@ protected:
             return false;
         }
 
-        // Giữ chỉ khung chữ nhật đơn giản và nút X ở góc trên bên trái
-        if (m_bgLayer) {
-            m_bgLayer->setContentSize({ width, height });
-        }
-
         if (m_closeBtn) {
             m_closeBtn->setPosition({ 18.f, height - 18.f });
         }
