@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -59,25 +60,43 @@ protected:
         closeMenu->setID("zapbot-close-menu"_spr);
         closeMenu->setPosition({ 0.f, 0.f });
 
-        // Nút bấm khung ô vuông có nền tối, viền sáng và chữ X ở giữa
-        auto btnBox = CCLayerColor::create({ 25, 25, 25, 240 }, 24.f, 24.f);
-        btnBox->ignoreAnchorPointForPosition(false);
-        btnBox->setAnchorPoint({ 0.5f, 0.5f });
-        btnBox->setContentSize({ 24.f, 24.f });
+        // Nút bấm hình tròn có nền tối, viền sáng và dấu X ở giữa
+        constexpr float radius = 12.f;
+        constexpr float diameter = radius * 2.f;
 
-        auto btnBorder = CCLayerColor::create({ 255, 255, 255, 220 }, 26.f, 26.f);
-        btnBorder->ignoreAnchorPointForPosition(false);
-        btnBorder->setAnchorPoint({ 0.5f, 0.5f });
-        btnBorder->setPosition({ 12.f, 12.f });
-        btnBox->addChild(btnBorder, -1);
+        auto circleContainer = CCNode::create();
+        circleContainer->setContentSize({ diameter, diameter });
+        circleContainer->setAnchorPoint({ 0.5f, 0.5f });
 
-        auto xLabel = CCLabelBMFont::create("X", "bigFont.fnt");
-        xLabel->setScale(0.55f);
-        xLabel->setPosition({ 12.f, 12.f });
-        btnBox->addChild(xLabel, 2);
+        auto drawNode = CCDrawNode::create();
+        drawNode->setPosition({ radius, radius });
+        drawNode->drawCircle(
+            { 0.f, 0.f },
+            radius,
+            { 0.1f, 0.1f, 0.1f, 0.95f },
+            1.5f,
+            { 1.f, 1.f, 1.f, 0.95f },
+            32
+        );
+
+        constexpr float xHalf = 4.5f;
+        drawNode->drawSegment(
+            { -xHalf, -xHalf },
+            { xHalf, xHalf },
+            1.4f,
+            { 1.f, 1.f, 1.f, 1.f }
+        );
+        drawNode->drawSegment(
+            { -xHalf, xHalf },
+            { xHalf, -xHalf },
+            1.4f,
+            { 1.f, 1.f, 1.f, 1.f }
+        );
+
+        circleContainer->addChild(drawNode);
 
         auto closeBtn = CCMenuItemSpriteExtra::create(
-            btnBox,
+            circleContainer,
             this,
             menu_selector(ZapbotTestPopup::onCloseBtn)
         );
