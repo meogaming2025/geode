@@ -37,7 +37,7 @@ static bool saveMacroFile(const std::string& fileName, const std::string& data) 
     return true;
 }
 
-class ZapbotTestPopup : public geode::Popup<> {
+class ZapbotTestPopup : public geode::Popup {
 protected:
     bool setup() override {
         if (m_closeBtn) {
