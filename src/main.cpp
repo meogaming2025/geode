@@ -89,39 +89,62 @@ static bool loadCurrentMacro() {
     return true;
 }
 
-static CCMenuItemSpriteExtra* makeStyledGreenBtn(
+static CCNode* makeBoxVisual(float w, float h, ccColor4B fill, ccColor4B borderColor, const char* text, float textScale, ccColor3B textColor = { 255, 255, 255 }) {
+    auto container = CCNode::create();
+    container->setContentSize({ w, h });
+    container->setAnchorPoint({ 0.5f, 0.5f });
+
+    auto bg = CCLayerColor::create(fill, w, h);
+    bg->ignoreAnchorPointForPosition(false);
+    bg->setAnchorPoint({ 0.5f, 0.5f });
+    bg->setPosition({ w * 0.5f, h * 0.5f });
+    container->addChild(bg, 0);
+
+    auto border = CCDrawNode::create();
+    border->setPosition({ 0.f, 0.f });
+    CCPoint rect[4] = {
+        { 0.f, 0.f },
+        { w, 0.f },
+        { w, h },
+        { 0.f, h }
+    };
+    ccColor4F cFill = { fill.r / 255.f, fill.g / 255.f, fill.b / 255.f, fill.a / 255.f };
+    ccColor4F cBorder = { borderColor.r / 255.f, borderColor.g / 255.f, borderColor.b / 255.f, borderColor.a / 255.f };
+    border->drawPolygon(rect, 4, cFill, 1.f, cBorder);
+    container->addChild(border, 1);
+
+    if (text && text[0] != '\0') {
+        auto label = CCLabelBMFont::create(text, "bigFont.fnt");
+        label->setScale(textScale);
+        label->setColor(textColor);
+        label->setPosition({ w * 0.5f, h * 0.5f });
+        container->addChild(label, 2);
+    }
+
+    return container;
+}
+
+static CCMenuItemSpriteExtra* makeCleanBtn(
     const char* text,
     CCObject* target,
     SEL_MenuHandler selector,
     float w,
     float h,
-    float textScale = 0.28f
+    ccColor4B fill = { 65, 155, 45, 255 },
+    float textScale = 0.25f
 ) {
-    auto bg = CCScale9Sprite::createWithSpriteFrameName("GJ_button_01.png");
-    bg->setContentSize({ w, h });
-
-    auto label = CCLabelBMFont::create(text, "bigFont.fnt");
-    label->setScale(textScale);
-    label->setPosition(bg->getContentSize() / 2.f);
-    bg->addChild(label);
-
-    return CCMenuItemSpriteExtra::create(bg, target, selector);
+    auto vis = makeBoxVisual(w, h, fill, { 255, 255, 255, 220 }, text, textScale, { 255, 230, 80 });
+    return CCMenuItemSpriteExtra::create(vis, target, selector);
 }
 
-static CCMenuItemToggler* makeSquareToggleBtn(
+static CCMenuItemToggler* makeCleanSquareToggle(
     CCObject* target,
     SEL_MenuHandler selector,
-    float size = 26.f
+    float size = 24.f
 ) {
-    auto offSprite = CCScale9Sprite::createWithSpriteFrameName("square_01_001.png");
-    offSprite->setContentSize({ size, size });
-    offSprite->setColor({ 115, 115, 115 });
-
-    auto onSprite = CCScale9Sprite::createWithSpriteFrameName("square_01_001.png");
-    onSprite->setContentSize({ size, size });
-    onSprite->setColor({ 205, 55, 55 });
-
-    return CCMenuItemToggler::create(offSprite, onSprite, target, selector);
+    auto offVis = makeBoxVisual(size, size, { 125, 125, 125, 255 }, { 255, 255, 255, 220 }, "", 0.f);
+    auto onVis = makeBoxVisual(size, size, { 205, 55, 55, 255 }, { 255, 255, 255, 240 }, "", 0.f);
+    return CCMenuItemToggler::create(offVis, onVis, target, selector);
 }
 
 class ZapbotEditPopup : public geode::Popup {
@@ -158,11 +181,11 @@ protected:
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
 
         auto title = CCLabelBMFont::create("EDIT MACRO (frame,down,right)", "bigFont.fnt");
-        title->setScale(0.32f);
-        title->setPosition({ center.x, center.y + height * 0.5f - 16.f });
+        title->setScale(0.30f);
+        title->setPosition({ center.x, center.y + height * 0.5f - 15.f });
         this->addChild(title, 10);
 
-        m_input = geode::TextInput::create(width - 32.f, "frame,down,right");
+        m_input = geode::TextInput::create(width - 28.f, "frame,down,right");
         m_input->setPosition({ center.x, center.y + 4.f });
         m_input->setString(serializeMacro(getZapbotState().events));
         this->addChild(m_input, 10);
@@ -170,15 +193,15 @@ protected:
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        auto saveBtn = makeStyledGreenBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 64.f, 20.f, 0.28f);
-        saveBtn->setPosition({ center.x - 56.f, center.y - height * 0.5f + 18.f });
+        auto saveBtn = makeCleanBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 58.f, 18.f);
+        saveBtn->setPosition({ center.x - 48.f, center.y - height * 0.5f + 16.f });
         menu->addChild(saveBtn);
 
-        auto clearBtn = makeStyledGreenBtn("CLEAR", this, menu_selector(ZapbotEditPopup::onClearMacro), 64.f, 20.f, 0.28f);
-        clearBtn->setPosition({ center.x + 18.f, center.y - height * 0.5f + 18.f });
+        auto clearBtn = makeCleanBtn("CLEAR", this, menu_selector(ZapbotEditPopup::onClearMacro), 58.f, 18.f, { 150, 50, 50, 255 });
+        clearBtn->setPosition({ center.x + 22.f, center.y - height * 0.5f + 16.f });
         menu->addChild(clearBtn);
 
-        auto closeBtn = makeStyledGreenBtn("X", this, menu_selector(ZapbotEditPopup::onCloseEdit), 20.f, 20.f, 0.30f);
+        auto closeBtn = makeCleanBtn("X", this, menu_selector(ZapbotEditPopup::onCloseEdit), 18.f, 18.f, { 40, 40, 40, 255 }, 0.28f);
         closeBtn->setPosition({ center.x + width * 0.5f - 10.f, center.y + height * 0.5f - 10.f });
         menu->addChild(closeBtn);
 
@@ -189,7 +212,7 @@ protected:
 public:
     static ZapbotEditPopup* create() {
         auto ret = new ZapbotEditPopup();
-        if (ret && ret->init(270.f, 150.f)) {
+        if (ret && ret->init(260.f, 145.f)) {
             ret->autorelease();
             return ret;
         }
@@ -283,30 +306,26 @@ protected:
         auto leftX = center.x - m_popupWidth * 0.5f;
         auto rightX = center.x + m_popupWidth * 0.5f;
 
-        // "Actions: 0" (Top-left)
         m_actionCountLabel = CCLabelBMFont::create("Actions: 0", "goldFont.fnt");
         m_actionCountLabel->setScale(0.24f);
         m_actionCountLabel->setAnchorPoint({ 0.f, 0.5f });
         m_actionCountLabel->setPosition({ leftX + 10.f, topY - 13.f });
         this->addChild(m_actionCountLabel, 10);
 
-        // "MACRO" (Top-center)
         auto titleLabel = CCLabelBMFont::create("MACRO", "goldFont.fnt");
-        titleLabel->setScale(0.52f);
+        titleLabel->setScale(0.50f);
         titleLabel->setPosition({ center.x - 4.f, topY - 13.f });
         this->addChild(titleLabel, 10);
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        // Nut info "i" nho gan goc tren phai
         auto infoSprite = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-        infoSprite->setScale(0.50f);
+        infoSprite->setScale(0.48f);
         auto infoBtn = CCMenuItemSpriteExtra::create(infoSprite, this, menu_selector(ZapbotTestPopup::onInfoBtn));
         infoBtn->setPosition({ rightX - 28.f, topY - 13.f });
         menu->addChild(infoBtn);
 
-        // Nut tron co dau X o sat goc tren cung ben phai
         constexpr float radius = 9.f;
         auto circleContainer = CCNode::create();
         circleContainer->setContentSize({ radius * 2.f, radius * 2.f });
@@ -324,37 +343,35 @@ protected:
         closeBtn->setPosition({ rightX - 9.f, topY - 9.f });
         menu->addChild(closeBtn);
 
-        // --- Trung tam: Record & Play (Square Toggles nho) ---
         auto& st = getZapbotState();
-        m_recToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onToggleRecord), 26.f);
-        m_recToggle->setPosition({ center.x - 54.f, center.y + 8.f });
+        m_recToggle = makeCleanSquareToggle(this, menu_selector(ZapbotTestPopup::onToggleRecord), 24.f);
+        m_recToggle->setPosition({ center.x - 54.f, center.y + 11.f });
         menu->addChild(m_recToggle);
 
         auto recText = CCLabelBMFont::create("RECORD", "bigFont.fnt");
-        recText->setScale(0.26f);
-        recText->setPosition({ center.x - 54.f, center.y - 11.f });
+        recText->setScale(0.24f);
+        recText->setPosition({ center.x - 54.f, center.y - 7.f });
         this->addChild(recText, 10);
 
-        m_playToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onTogglePlay), 26.f);
-        m_playToggle->setPosition({ center.x + 54.f, center.y + 8.f });
+        m_playToggle = makeCleanSquareToggle(this, menu_selector(ZapbotTestPopup::onTogglePlay), 24.f);
+        m_playToggle->setPosition({ center.x + 54.f, center.y + 11.f });
         menu->addChild(m_playToggle);
 
         auto playText = CCLabelBMFont::create("PLAY", "bigFont.fnt");
-        playText->setScale(0.26f);
-        playText->setPosition({ center.x + 54.f, center.y - 11.f });
+        playText->setScale(0.24f);
+        playText->setPosition({ center.x + 54.f, center.y - 7.f });
         this->addChild(playText, 10);
 
-        // --- Hang duoi: Save, Load, Edit (Bo tron xanh nho) ---
-        auto saveBtn = makeStyledGreenBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 56.f, 19.f, 0.27f);
-        saveBtn->setPosition({ center.x - 68.f, center.y - 44.f });
+        auto saveBtn = makeCleanBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 54.f, 17.f);
+        saveBtn->setPosition({ center.x - 66.f, center.y - 42.f });
         menu->addChild(saveBtn);
 
-        auto loadBtn = makeStyledGreenBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 56.f, 19.f, 0.27f);
-        loadBtn->setPosition({ center.x, center.y - 44.f });
+        auto loadBtn = makeCleanBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 54.f, 17.f);
+        loadBtn->setPosition({ center.x, center.y - 42.f });
         menu->addChild(loadBtn);
 
-        auto editBtn = makeStyledGreenBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 56.f, 19.f, 0.27f);
-        editBtn->setPosition({ center.x + 68.f, center.y - 44.f });
+        auto editBtn = makeCleanBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 54.f, 17.f);
+        editBtn->setPosition({ center.x + 66.f, center.y - 42.f });
         menu->addChild(editBtn);
 
         this->addChild(menu, 20);
