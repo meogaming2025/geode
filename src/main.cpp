@@ -3,6 +3,8 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/TextInput.hpp>
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -89,98 +91,109 @@ static bool loadCurrentMacro() {
     return true;
 }
 
-// Tạo panel bo góc có viền nổi giống style GD
-static CCNode* makeBevelBox(
+static void drawRoundedRect(
+    CCDrawNode* node,
     float w,
     float h,
-    ccColor4B topColor,
-    ccColor4B bottomColor,
-    ccColor4B borderColor,
-    float borderThickness = 1.2f
+    float r,
+    ccColor4F fill,
+    float borderWidth,
+    ccColor4F borderCol
 ) {
-    auto node = CCNode::create();
-    node->setContentSize({ w, h });
-    node->setAnchorPoint({ 0.5f, 0.5f });
+    r = std::min({ r, w * 0.5f, h * 0.5f });
+    constexpr int segs = 10;
+    std::vector<CCPoint> pts;
+    pts.reserve(segs * 4);
 
-    // Nửa trên sáng hơn, nửa dưới hơi tối tạo độ nổi 3D nhẹ
-    auto topHalf = CCLayerColor::create(topColor, w - borderThickness * 2.f, (h - borderThickness * 2.f) * 0.5f);
-    topHalf->ignoreAnchorPointForPosition(false);
-    topHalf->setAnchorPoint({ 0.f, 0.f });
-    topHalf->setPosition({ borderThickness, borderThickness + (h - borderThickness * 2.f) * 0.5f });
-    node->addChild(topHalf, 1);
-
-    auto botHalf = CCLayerColor::create(bottomColor, w - borderThickness * 2.f, (h - borderThickness * 2.f) * 0.5f);
-    botHalf->ignoreAnchorPointForPosition(false);
-    botHalf->setAnchorPoint({ 0.f, 0.f });
-    botHalf->setPosition({ borderThickness, borderThickness });
-    node->addChild(botHalf, 1);
-
-    // Viền ngoài gọn sắc
-    auto draw = CCDrawNode::create();
-    draw->setPosition({ 0.f, 0.f });
-    CCPoint pts[4] = {
-        { 0.f, 0.f },
-        { w, 0.f },
-        { w, h },
-        { 0.f, h }
+    struct Corner { float cx, cy, startAng; };
+    Corner corners[4] = {
+        { w - r, h - r, 0.f },
+        { r,     h - r, static_cast<float>(M_PI * 0.5) },
+        { r,     r,     static_cast<float>(M_PI) },
+        { w - r, r,     static_cast<float>(M_PI * 1.5) }
     };
-    ccColor4F cBorder = {
-        borderColor.r / 255.f,
-        borderColor.g / 255.f,
-        borderColor.b / 255.f,
-        borderColor.a / 255.f
-    };
-    draw->drawPolygon(pts, 4, { 0.f, 0.f, 0.f, 0.f }, borderThickness, cBorder);
-    node->addChild(draw, 2);
 
-    return node;
+    for (const auto& c : corners) {
+        for (int i = 0; i <= segs; ++i) {
+            float a = c.startAng + (static_cast<float>(M_PI * 0.5) * i) / segs;
+            pts.push_back({ c.cx + std::cos(a) * r, c.cy + std::sin(a) * r });
+        }
+    }
+
+    node->drawPolygon(pts.data(), static_cast<unsigned int>(pts.size()), fill, borderWidth, borderCol);
 }
 
-static CCMenuItemSpriteExtra* makeGDStyleBtn(
+static CCNode* makePillButtonVisual(
     const char* text,
-    CCObject* target,
-    SEL_MenuHandler selector,
     float w,
     float h,
-    ccColor4B topCol = { 105, 195, 55, 255 },
-    ccColor4B botCol = { 65, 145, 30, 255 },
-    float textScale = 0.25f
+    ccColor4F fill,
+    ccColor4F borderCol,
+    float textScale = 0.23f
 ) {
-    auto box = makeBevelBox(w, h, topCol, botCol, { 255, 255, 255, 235 }, 1.2f);
+    auto root = CCNode::create();
+    root->setContentSize({ w, h });
+    root->setAnchorPoint({ 0.5f, 0.5f });
+
+    auto shadow = CCDrawNode::create();
+    shadow->setPosition({ 0.f, -1.2f });
+    drawRoundedRect(shadow, w, h, 4.f, { 0.f, 0.f, 0.f, 0.45f }, 0.f, { 0.f, 0.f, 0.f, 0.f });
+    root->addChild(shadow, 0);
+
+    auto body = CCDrawNode::create();
+    body->setPosition({ 0.f, 0.f });
+    drawRoundedRect(body, w, h, 4.f, fill, 1.1f, borderCol);
+    root->addChild(body, 1);
 
     if (text && text[0] != '\0') {
         auto label = CCLabelBMFont::create(text, "bigFont.fnt");
         label->setScale(textScale);
-        label->setColor({ 255, 235, 95 });
-        label->setPosition({ w * 0.5f, h * 0.5f + 0.5f });
-        box->addChild(label, 3);
+        label->setColor({ 255, 240, 110 });
+        label->setPosition({ w * 0.5f, h * 0.5f + 0.4f });
+        root->addChild(label, 2);
     }
 
-    return CCMenuItemSpriteExtra::create(box, target, selector);
+    return root;
 }
 
-static CCMenuItemToggler* makeSquareToggleBtn(
+static CCMenuItemSpriteExtra* makeGreenActionBtn(
+    const char* text,
     CCObject* target,
     SEL_MenuHandler selector,
-    float size = 24.f
+    float w = 52.f,
+    float h = 16.5f
 ) {
-    auto offBox = makeBevelBox(
-        size,
-        size,
-        { 140, 140, 140, 255 },
-        { 95, 95, 95, 255 },
-        { 255, 255, 255, 235 },
-        1.2f
+    auto vis = makePillButtonVisual(
+        text,
+        w,
+        h,
+        { 0.34f, 0.68f, 0.16f, 1.f },
+        { 0.95f, 0.98f, 0.92f, 0.92f },
+        0.23f
     );
-    auto onBox = makeBevelBox(
-        size,
-        size,
-        { 225, 70, 70, 255 },
-        { 165, 35, 35, 255 },
-        { 255, 255, 255, 255 },
-        1.3f
-    );
-    return CCMenuItemToggler::create(offBox, onBox, target, selector);
+    return CCMenuItemSpriteExtra::create(vis, target, selector);
+}
+
+static CCMenuItemToggler* makeMacroSquareToggle(
+    CCObject* target,
+    SEL_MenuHandler selector,
+    float size = 23.f
+) {
+    auto offRoot = CCNode::create();
+    offRoot->setContentSize({ size, size });
+    offRoot->setAnchorPoint({ 0.5f, 0.5f });
+    auto offDraw = CCDrawNode::create();
+    drawRoundedRect(offDraw, size, size, 3.5f, { 0.52f, 0.53f, 0.56f, 1.f }, 1.2f, { 0.96f, 0.97f, 0.98f, 0.95f });
+    offRoot->addChild(offDraw);
+
+    auto onRoot = CCNode::create();
+    onRoot->setContentSize({ size, size });
+    onRoot->setAnchorPoint({ 0.5f, 0.5f });
+    auto onDraw = CCDrawNode::create();
+    drawRoundedRect(onDraw, size, size, 3.5f, { 0.85f, 0.24f, 0.24f, 1.f }, 1.3f, { 1.f, 1.f, 1.f, 1.f });
+    onRoot->addChild(onDraw);
+
+    return CCMenuItemToggler::create(offRoot, onRoot, target, selector);
 }
 
 class ZapbotEditPopup : public geode::Popup {
@@ -216,46 +229,42 @@ protected:
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
 
+        auto bgPanel = CCDrawNode::create();
+        bgPanel->setPosition({ center.x - width * 0.5f, center.y - height * 0.5f });
+        drawRoundedRect(bgPanel, width, height, 6.f, { 0.20f, 0.26f, 0.60f, 0.98f }, 1.5f, { 0.31f, 0.58f, 0.98f, 0.9f });
+        this->addChild(bgPanel, 2);
+
         auto title = CCLabelBMFont::create("EDIT MACRO (frame,down,right)", "bigFont.fnt");
-        title->setScale(0.30f);
-        title->setPosition({ center.x, center.y + height * 0.5f - 15.f });
+        title->setScale(0.28f);
+        title->setPosition({ center.x, center.y + height * 0.5f - 14.f });
         this->addChild(title, 10);
 
         m_input = geode::TextInput::create(width - 28.f, "frame,down,right");
-        m_input->setPosition({ center.x, center.y + 4.f });
+        m_input->setPosition({ center.x, center.y + 3.f });
         m_input->setString(serializeMacro(getZapbotState().events));
         this->addChild(m_input, 10);
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        auto saveBtn = makeGDStyleBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 58.f, 18.f);
-        saveBtn->setPosition({ center.x - 48.f, center.y - height * 0.5f + 16.f });
+        auto saveBtn = makeGreenActionBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 56.f, 16.5f);
+        saveBtn->setPosition({ center.x - 42.f, center.y - height * 0.5f + 15.f });
         menu->addChild(saveBtn);
 
-        auto clearBtn = makeGDStyleBtn(
-            "CLEAR",
+        auto clearBtn = CCMenuItemSpriteExtra::create(
+            makePillButtonVisual("CLEAR", 56.f, 16.5f, { 0.72f, 0.24f, 0.24f, 1.f }, { 0.96f, 0.96f, 0.96f, 0.92f }, 0.23f),
             this,
-            menu_selector(ZapbotEditPopup::onClearMacro),
-            58.f,
-            18.f,
-            { 195, 70, 70, 255 },
-            { 135, 35, 35, 255 }
+            menu_selector(ZapbotEditPopup::onClearMacro)
         );
-        clearBtn->setPosition({ center.x + 22.f, center.y - height * 0.5f + 16.f });
+        clearBtn->setPosition({ center.x + 22.f, center.y - height * 0.5f + 15.f });
         menu->addChild(clearBtn);
 
-        auto closeBtn = makeGDStyleBtn(
-            "X",
+        auto closeBtn = CCMenuItemSpriteExtra::create(
+            makePillButtonVisual("X", 17.f, 17.f, { 0.22f, 0.22f, 0.25f, 0.95f }, { 0.95f, 0.95f, 0.95f, 0.9f }, 0.26f),
             this,
-            menu_selector(ZapbotEditPopup::onCloseEdit),
-            18.f,
-            18.f,
-            { 55, 55, 55, 255 },
-            { 30, 30, 30, 255 },
-            0.28f
+            menu_selector(ZapbotEditPopup::onCloseEdit)
         );
-        closeBtn->setPosition({ center.x + width * 0.5f - 10.f, center.y + height * 0.5f - 10.f });
+        closeBtn->setPosition({ center.x + width * 0.5f - 9.f, center.y + height * 0.5f - 9.f });
         menu->addChild(closeBtn);
 
         this->addChild(menu, 20);
@@ -265,7 +274,7 @@ protected:
 public:
     static ZapbotEditPopup* create() {
         auto ret = new ZapbotEditPopup();
-        if (ret && ret->init(260.f, 145.f)) {
+        if (ret && ret->init(250.f, 140.f)) {
             ret->autorelease();
             return ret;
         }
@@ -276,8 +285,8 @@ public:
 
 class ZapbotTestPopup : public geode::Popup {
 protected:
-    float m_popupWidth = 220.f;
-    float m_popupHeight = 132.f;
+    float m_popupWidth = 212.f;
+    float m_popupHeight = 122.f;
     CCLabelBMFont* m_actionCountLabel = nullptr;
     CCMenuItemToggler* m_recToggle = nullptr;
     CCMenuItemToggler* m_playToggle = nullptr;
@@ -352,6 +361,7 @@ protected:
         m_popupHeight = height;
 
         if (m_closeBtn) m_closeBtn->setVisible(false);
+        if (m_bgSprite) m_bgSprite->setVisible(false);
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
@@ -359,27 +369,47 @@ protected:
         auto leftX = center.x - m_popupWidth * 0.5f;
         auto rightX = center.x + m_popupWidth * 0.5f;
 
+        // Nền #334499 + glow xanh/tím đúng bảng màu xdBot
+        auto glowNode = CCDrawNode::create();
+        glowNode->setPosition({ leftX, center.y - m_popupHeight * 0.5f });
+        glowNode->drawDot({ m_popupWidth * 0.25f, m_popupHeight * 0.7f }, 52.f, { 0.f, 0.12f, 0.59f, 0.35f });
+        glowNode->drawDot({ m_popupWidth * 0.78f, m_popupHeight * 0.3f }, 56.f, { 0.31f, 0.f, 0.61f, 0.35f });
+        this->addChild(glowNode, 1);
+
+        auto panelBg = CCDrawNode::create();
+        panelBg->setPosition({ leftX, center.y - m_popupHeight * 0.5f });
+        drawRoundedRect(
+            panelBg,
+            m_popupWidth,
+            m_popupHeight,
+            6.f,
+            { 0.20f, 0.27f, 0.60f, 0.96f },
+            1.4f,
+            { 0.36f, 0.52f, 0.95f, 0.85f }
+        );
+        this->addChild(panelBg, 2);
+
         m_actionCountLabel = CCLabelBMFont::create("Actions: 0", "goldFont.fnt");
-        m_actionCountLabel->setScale(0.24f);
+        m_actionCountLabel->setScale(0.22f);
         m_actionCountLabel->setAnchorPoint({ 0.f, 0.5f });
-        m_actionCountLabel->setPosition({ leftX + 10.f, topY - 13.f });
+        m_actionCountLabel->setPosition({ leftX + 10.f, topY - 12.f });
         this->addChild(m_actionCountLabel, 10);
 
         auto titleLabel = CCLabelBMFont::create("MACRO", "goldFont.fnt");
-        titleLabel->setScale(0.50f);
-        titleLabel->setPosition({ center.x - 4.f, topY - 13.f });
+        titleLabel->setScale(0.46f);
+        titleLabel->setPosition({ center.x - 2.f, topY - 12.f });
         this->addChild(titleLabel, 10);
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
         auto infoSprite = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-        infoSprite->setScale(0.48f);
+        infoSprite->setScale(0.44f);
         auto infoBtn = CCMenuItemSpriteExtra::create(infoSprite, this, menu_selector(ZapbotTestPopup::onInfoBtn));
-        infoBtn->setPosition({ rightX - 28.f, topY - 13.f });
+        infoBtn->setPosition({ rightX - 25.f, topY - 12.f });
         menu->addChild(infoBtn);
 
-        constexpr float radius = 9.f;
+        constexpr float radius = 8.5f;
         auto circleContainer = CCNode::create();
         circleContainer->setContentSize({ radius * 2.f, radius * 2.f });
         circleContainer->setAnchorPoint({ 0.5f, 0.5f });
@@ -387,44 +417,44 @@ protected:
         auto drawNode = CCDrawNode::create();
         drawNode->setPosition({ radius, radius });
         drawNode->drawCircle({ 0.f, 0.f }, radius, { 0.1f, 0.1f, 0.1f, 0.95f }, 1.2f, { 1.f, 1.f, 1.f, 0.95f }, 32);
-        constexpr float xHalf = 3.2f;
+        constexpr float xHalf = 3.f;
         drawNode->drawSegment({ -xHalf, -xHalf }, { xHalf, xHalf }, 1.1f, { 1.f, 1.f, 1.f, 1.f });
         drawNode->drawSegment({ -xHalf, xHalf }, { xHalf, -xHalf }, 1.1f, { 1.f, 1.f, 1.f, 1.f });
         circleContainer->addChild(drawNode);
 
         auto closeBtn = CCMenuItemSpriteExtra::create(circleContainer, this, menu_selector(ZapbotTestPopup::onCloseBtn));
-        closeBtn->setPosition({ rightX - 9.f, topY - 9.f });
+        closeBtn->setPosition({ rightX - 8.f, topY - 8.f });
         menu->addChild(closeBtn);
 
         auto& st = getZapbotState();
-        m_recToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onToggleRecord), 24.f);
-        m_recToggle->setPosition({ center.x - 54.f, center.y + 11.f });
+        m_recToggle = makeMacroSquareToggle(this, menu_selector(ZapbotTestPopup::onToggleRecord), 23.f);
+        m_recToggle->setPosition({ center.x - 52.f, center.y + 11.f });
         menu->addChild(m_recToggle);
 
         auto recText = CCLabelBMFont::create("RECORD", "bigFont.fnt");
-        recText->setScale(0.24f);
-        recText->setPosition({ center.x - 54.f, center.y - 7.f });
+        recText->setScale(0.22f);
+        recText->setPosition({ center.x - 52.f, center.y - 6.f });
         this->addChild(recText, 10);
 
-        m_playToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onTogglePlay), 24.f);
-        m_playToggle->setPosition({ center.x + 54.f, center.y + 11.f });
+        m_playToggle = makeMacroSquareToggle(this, menu_selector(ZapbotTestPopup::onTogglePlay), 23.f);
+        m_playToggle->setPosition({ center.x + 52.f, center.y + 11.f });
         menu->addChild(m_playToggle);
 
         auto playText = CCLabelBMFont::create("PLAY", "bigFont.fnt");
-        playText->setScale(0.24f);
-        playText->setPosition({ center.x + 54.f, center.y - 7.f });
+        playText->setScale(0.22f);
+        playText->setPosition({ center.x + 52.f, center.y - 6.f });
         this->addChild(playText, 10);
 
-        auto saveBtn = makeGDStyleBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 54.f, 17.f);
-        saveBtn->setPosition({ center.x - 66.f, center.y - 42.f });
+        auto saveBtn = makeGreenActionBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 52.f, 16.5f);
+        saveBtn->setPosition({ center.x - 64.f, center.y - 38.f });
         menu->addChild(saveBtn);
 
-        auto loadBtn = makeGDStyleBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 54.f, 17.f);
-        loadBtn->setPosition({ center.x, center.y - 42.f });
+        auto loadBtn = makeGreenActionBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 52.f, 16.5f);
+        loadBtn->setPosition({ center.x, center.y - 38.f });
         menu->addChild(loadBtn);
 
-        auto editBtn = makeGDStyleBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 54.f, 17.f);
-        editBtn->setPosition({ center.x + 66.f, center.y - 42.f });
+        auto editBtn = makeGreenActionBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 52.f, 16.5f);
+        editBtn->setPosition({ center.x + 64.f, center.y - 38.f });
         menu->addChild(editBtn);
 
         this->addChild(menu, 20);
@@ -436,7 +466,7 @@ protected:
 public:
     static ZapbotTestPopup* create() {
         auto ret = new ZapbotTestPopup();
-        if (ret && ret->init(220.f, 132.f)) {
+        if (ret && ret->init(212.f, 122.f)) {
             ret->autorelease();
             return ret;
         }
