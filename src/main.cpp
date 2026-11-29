@@ -89,62 +89,98 @@ static bool loadCurrentMacro() {
     return true;
 }
 
-static CCNode* makeBoxVisual(float w, float h, ccColor4B fill, ccColor4B borderColor, const char* text, float textScale, ccColor3B textColor = { 255, 255, 255 }) {
-    auto container = CCNode::create();
-    container->setContentSize({ w, h });
-    container->setAnchorPoint({ 0.5f, 0.5f });
+// Tạo panel bo góc có viền nổi giống style GD
+static CCNode* makeBevelBox(
+    float w,
+    float h,
+    ccColor4B topColor,
+    ccColor4B bottomColor,
+    ccColor4B borderColor,
+    float borderThickness = 1.2f
+) {
+    auto node = CCNode::create();
+    node->setContentSize({ w, h });
+    node->setAnchorPoint({ 0.5f, 0.5f });
 
-    auto bg = CCLayerColor::create(fill, w, h);
-    bg->ignoreAnchorPointForPosition(false);
-    bg->setAnchorPoint({ 0.5f, 0.5f });
-    bg->setPosition({ w * 0.5f, h * 0.5f });
-    container->addChild(bg, 0);
+    // Nửa trên sáng hơn, nửa dưới hơi tối tạo độ nổi 3D nhẹ
+    auto topHalf = CCLayerColor::create(topColor, w - borderThickness * 2.f, (h - borderThickness * 2.f) * 0.5f);
+    topHalf->ignoreAnchorPointForPosition(false);
+    topHalf->setAnchorPoint({ 0.f, 0.f });
+    topHalf->setPosition({ borderThickness, borderThickness + (h - borderThickness * 2.f) * 0.5f });
+    node->addChild(topHalf, 1);
 
-    auto border = CCDrawNode::create();
-    border->setPosition({ 0.f, 0.f });
-    CCPoint rect[4] = {
+    auto botHalf = CCLayerColor::create(bottomColor, w - borderThickness * 2.f, (h - borderThickness * 2.f) * 0.5f);
+    botHalf->ignoreAnchorPointForPosition(false);
+    botHalf->setAnchorPoint({ 0.f, 0.f });
+    botHalf->setPosition({ borderThickness, borderThickness });
+    node->addChild(botHalf, 1);
+
+    // Viền ngoài gọn sắc
+    auto draw = CCDrawNode::create();
+    draw->setPosition({ 0.f, 0.f });
+    CCPoint pts[4] = {
         { 0.f, 0.f },
         { w, 0.f },
         { w, h },
         { 0.f, h }
     };
-    ccColor4F cFill = { fill.r / 255.f, fill.g / 255.f, fill.b / 255.f, fill.a / 255.f };
-    ccColor4F cBorder = { borderColor.r / 255.f, borderColor.g / 255.f, borderColor.b / 255.f, borderColor.a / 255.f };
-    border->drawPolygon(rect, 4, cFill, 1.f, cBorder);
-    container->addChild(border, 1);
+    ccColor4F cBorder = {
+        borderColor.r / 255.f,
+        borderColor.g / 255.f,
+        borderColor.b / 255.f,
+        borderColor.a / 255.f
+    };
+    draw->drawPolygon(pts, 4, { 0.f, 0.f, 0.f, 0.f }, borderThickness, cBorder);
+    node->addChild(draw, 2);
 
-    if (text && text[0] != '\0') {
-        auto label = CCLabelBMFont::create(text, "bigFont.fnt");
-        label->setScale(textScale);
-        label->setColor(textColor);
-        label->setPosition({ w * 0.5f, h * 0.5f });
-        container->addChild(label, 2);
-    }
-
-    return container;
+    return node;
 }
 
-static CCMenuItemSpriteExtra* makeCleanBtn(
+static CCMenuItemSpriteExtra* makeGDStyleBtn(
     const char* text,
     CCObject* target,
     SEL_MenuHandler selector,
     float w,
     float h,
-    ccColor4B fill = { 65, 155, 45, 255 },
+    ccColor4B topCol = { 105, 195, 55, 255 },
+    ccColor4B botCol = { 65, 145, 30, 255 },
     float textScale = 0.25f
 ) {
-    auto vis = makeBoxVisual(w, h, fill, { 255, 255, 255, 220 }, text, textScale, { 255, 230, 80 });
-    return CCMenuItemSpriteExtra::create(vis, target, selector);
+    auto box = makeBevelBox(w, h, topCol, botCol, { 255, 255, 255, 235 }, 1.2f);
+
+    if (text && text[0] != '\0') {
+        auto label = CCLabelBMFont::create(text, "bigFont.fnt");
+        label->setScale(textScale);
+        label->setColor({ 255, 235, 95 });
+        label->setPosition({ w * 0.5f, h * 0.5f + 0.5f });
+        box->addChild(label, 3);
+    }
+
+    return CCMenuItemSpriteExtra::create(box, target, selector);
 }
 
-static CCMenuItemToggler* makeCleanSquareToggle(
+static CCMenuItemToggler* makeSquareToggleBtn(
     CCObject* target,
     SEL_MenuHandler selector,
     float size = 24.f
 ) {
-    auto offVis = makeBoxVisual(size, size, { 125, 125, 125, 255 }, { 255, 255, 255, 220 }, "", 0.f);
-    auto onVis = makeBoxVisual(size, size, { 205, 55, 55, 255 }, { 255, 255, 255, 240 }, "", 0.f);
-    return CCMenuItemToggler::create(offVis, onVis, target, selector);
+    auto offBox = makeBevelBox(
+        size,
+        size,
+        { 140, 140, 140, 255 },
+        { 95, 95, 95, 255 },
+        { 255, 255, 255, 235 },
+        1.2f
+    );
+    auto onBox = makeBevelBox(
+        size,
+        size,
+        { 225, 70, 70, 255 },
+        { 165, 35, 35, 255 },
+        { 255, 255, 255, 255 },
+        1.3f
+    );
+    return CCMenuItemToggler::create(offBox, onBox, target, selector);
 }
 
 class ZapbotEditPopup : public geode::Popup {
@@ -193,15 +229,32 @@ protected:
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        auto saveBtn = makeCleanBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 58.f, 18.f);
+        auto saveBtn = makeGDStyleBtn("APPLY", this, menu_selector(ZapbotEditPopup::onSaveEdited), 58.f, 18.f);
         saveBtn->setPosition({ center.x - 48.f, center.y - height * 0.5f + 16.f });
         menu->addChild(saveBtn);
 
-        auto clearBtn = makeCleanBtn("CLEAR", this, menu_selector(ZapbotEditPopup::onClearMacro), 58.f, 18.f, { 150, 50, 50, 255 });
+        auto clearBtn = makeGDStyleBtn(
+            "CLEAR",
+            this,
+            menu_selector(ZapbotEditPopup::onClearMacro),
+            58.f,
+            18.f,
+            { 195, 70, 70, 255 },
+            { 135, 35, 35, 255 }
+        );
         clearBtn->setPosition({ center.x + 22.f, center.y - height * 0.5f + 16.f });
         menu->addChild(clearBtn);
 
-        auto closeBtn = makeCleanBtn("X", this, menu_selector(ZapbotEditPopup::onCloseEdit), 18.f, 18.f, { 40, 40, 40, 255 }, 0.28f);
+        auto closeBtn = makeGDStyleBtn(
+            "X",
+            this,
+            menu_selector(ZapbotEditPopup::onCloseEdit),
+            18.f,
+            18.f,
+            { 55, 55, 55, 255 },
+            { 30, 30, 30, 255 },
+            0.28f
+        );
         closeBtn->setPosition({ center.x + width * 0.5f - 10.f, center.y + height * 0.5f - 10.f });
         menu->addChild(closeBtn);
 
@@ -344,7 +397,7 @@ protected:
         menu->addChild(closeBtn);
 
         auto& st = getZapbotState();
-        m_recToggle = makeCleanSquareToggle(this, menu_selector(ZapbotTestPopup::onToggleRecord), 24.f);
+        m_recToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onToggleRecord), 24.f);
         m_recToggle->setPosition({ center.x - 54.f, center.y + 11.f });
         menu->addChild(m_recToggle);
 
@@ -353,7 +406,7 @@ protected:
         recText->setPosition({ center.x - 54.f, center.y - 7.f });
         this->addChild(recText, 10);
 
-        m_playToggle = makeCleanSquareToggle(this, menu_selector(ZapbotTestPopup::onTogglePlay), 24.f);
+        m_playToggle = makeSquareToggleBtn(this, menu_selector(ZapbotTestPopup::onTogglePlay), 24.f);
         m_playToggle->setPosition({ center.x + 54.f, center.y + 11.f });
         menu->addChild(m_playToggle);
 
@@ -362,15 +415,15 @@ protected:
         playText->setPosition({ center.x + 54.f, center.y - 7.f });
         this->addChild(playText, 10);
 
-        auto saveBtn = makeCleanBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 54.f, 17.f);
+        auto saveBtn = makeGDStyleBtn("SAVE", this, menu_selector(ZapbotTestPopup::onSaveBtn), 54.f, 17.f);
         saveBtn->setPosition({ center.x - 66.f, center.y - 42.f });
         menu->addChild(saveBtn);
 
-        auto loadBtn = makeCleanBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 54.f, 17.f);
+        auto loadBtn = makeGDStyleBtn("LOAD", this, menu_selector(ZapbotTestPopup::onLoadBtn), 54.f, 17.f);
         loadBtn->setPosition({ center.x, center.y - 42.f });
         menu->addChild(loadBtn);
 
-        auto editBtn = makeCleanBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 54.f, 17.f);
+        auto editBtn = makeGDStyleBtn("EDIT", this, menu_selector(ZapbotTestPopup::onEditBtn), 54.f, 17.f);
         editBtn->setPosition({ center.x + 66.f, center.y - 42.f });
         menu->addChild(editBtn);
 
