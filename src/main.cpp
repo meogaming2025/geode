@@ -20,7 +20,7 @@ static AssistState& getAssistState() {
     return state;
 }
 
-class ZapbotAssistPopup : public geode::Popup {
+class ZapSpamPopup : public geode::Popup {
 protected:
     CCLabelBMFont* m_delayLabel = nullptr;
 
@@ -64,7 +64,7 @@ protected:
     bool init(float width, float height) {
         if (!Popup::init(width, height)) return false;
 
-        this->setTitle("ZAPbot Assist");
+        this->setTitle("ZAP spam");
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
@@ -76,7 +76,7 @@ protected:
         // Hàng 1: Auto Spam (Wave đều)
         auto spamToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapbotAssistPopup::onToggleSpam),
+            menu_selector(ZapSpamPopup::onToggleSpam),
             0.7f
         );
         spamToggle->toggle(st.spamEnabled);
@@ -101,7 +101,7 @@ protected:
         auto minusBtn = CCMenuItemSpriteExtra::create(
             minusSpr,
             this,
-            menu_selector(ZapbotAssistPopup::onDecreaseDelay)
+            menu_selector(ZapSpamPopup::onDecreaseDelay)
         );
         minusBtn->setPosition({ center.x - 10.f, center.y - 6.f });
         menu->addChild(minusBtn);
@@ -117,7 +117,7 @@ protected:
         auto plusBtn = CCMenuItemSpriteExtra::create(
             plusSpr,
             this,
-            menu_selector(ZapbotAssistPopup::onIncreaseDelay)
+            menu_selector(ZapSpamPopup::onIncreaseDelay)
         );
         plusBtn->setPosition({ center.x + 74.f, center.y - 6.f });
         menu->addChild(plusBtn);
@@ -125,7 +125,7 @@ protected:
         // Hàng 3: Straight Fly (Ship bay thẳng)
         auto flyToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapbotAssistPopup::onToggleStraightFly),
+            menu_selector(ZapSpamPopup::onToggleStraightFly),
             0.7f
         );
         flyToggle->toggle(st.straightFlyEnabled);
@@ -143,8 +143,8 @@ protected:
     }
 
 public:
-    static ZapbotAssistPopup* create() {
-        auto ret = new ZapbotAssistPopup();
+    static ZapSpamPopup* create() {
+        auto ret = new ZapSpamPopup();
         if (ret && ret->init(230.f, 145.f)) {
             ret->autorelease();
             return ret;
@@ -154,7 +154,7 @@ public:
     }
 };
 
-class $modify(ZapbotGameLayer, GJBaseGameLayer) {
+class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
     void update(float dt) {
         GJBaseGameLayer::update(dt);
         auto& st = getAssistState();
@@ -190,28 +190,45 @@ class $modify(ZapbotGameLayer, GJBaseGameLayer) {
     }
 };
 
-class $modify(ZapbotPauseLayer, PauseLayer) {
+class $modify(ZapSpamPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
-        auto btnSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
-        btnSpr->setScale(0.45f);
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+
+        auto blackBox = CCLayerColor::create({ 0, 0, 0, 255 }, 32.f, 32.f);
+        blackBox->ignoreAnchorPointForPosition(false);
+        blackBox->setAnchorPoint({ 0.5f, 0.5f });
+        blackBox->setContentSize({ 32.f, 32.f });
+
+        auto border = CCLayerColor::create({ 255, 255, 255, 220 }, 34.f, 34.f);
+        border->ignoreAnchorPointForPosition(false);
+        border->setAnchorPoint({ 0.5f, 0.5f });
+        border->setPosition({ 16.f, 16.f });
+        blackBox->addChild(border, -1);
+
+        auto label = CCLabelBMFont::create("ZAP", "bigFont.fnt");
+        label->setScale(0.26f);
+        label->setPosition({ 16.f, 16.f });
+        blackBox->addChild(label, 2);
 
         auto btn = CCMenuItemSpriteExtra::create(
-            btnSpr,
+            blackBox,
             this,
-            menu_selector(ZapbotPauseLayer::onOpenAssist)
+            menu_selector(ZapSpamPauseLayer::onOpenAssist)
         );
-        btn->setID("zapbot-assist-btn"_spr);
+        btn->setID("zapspam-assist-btn"_spr);
+        btn->setPosition({ winSize.width - 34.f, winSize.height * 0.43f });
 
-        if (auto rightMenu = this->getChildByID("right-button-menu")) {
-            rightMenu->addChild(btn);
-            rightMenu->updateLayout();
-        }
+        auto menu = CCMenu::create();
+        menu->setID("zapspam-toggle-menu"_spr);
+        menu->setPosition({ 0.f, 0.f });
+        menu->addChild(btn);
+        this->addChild(menu, 20);
     }
 
     void onOpenAssist(CCObject*) {
-        if (auto popup = ZapbotAssistPopup::create()) {
+        if (auto popup = ZapSpamPopup::create()) {
             popup->show();
         }
     }
