@@ -1,151 +1,130 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
-#include <algorithm>
+#include <vector>
 
 using namespace geode::prelude;
 
-struct AssistState {
-    bool spamEnabled = false;
-    bool straightFlyEnabled = false;
-    int spamDelayMs = 25;
-    float spamTimer = 0.f;
-    bool spamHolding = false;
-    bool flyHolding = false;
+struct MacroFrame {
+    float time;
+    bool down;
 };
 
-static AssistState& getAssistState() {
-    static AssistState state;
+struct MacroState {
+    bool recording = false;
+    bool playing = false;
+    float elapsed = 0.f;
+    size_t playIndex = 0;
+    std::vector<MacroFrame> frames;
+};
+
+static MacroState& getMacroState() {
+    static MacroState state;
     return state;
 }
 
-class ZapSpamPopup : public geode::Popup {
+class ZapbotMacroPopup : public geode::Popup {
 protected:
-    CCLabelBMFont* m_delayLabel = nullptr;
+    CCLabelBMFont* m_statusLabel = nullptr;
 
-    void updateDelayText() {
-        if (m_delayLabel) {
-            m_delayLabel->setString(fmt::format("{} ms", getAssistState().spamDelayMs).c_str());
+    void refreshStatus() {
+        if (!m_statusLabel) return;
+        auto& st = getMacroState();
+        if (st.recording) {
+            m_statusLabel->setString(fmt::format("REC ({})", st.frames.size()).c_str());
+        } else if (st.playing) {
+            m_statusLabel->setString(fmt::format("PLAY ({})", st.frames.size()).c_str());
+        } else {
+            m_statusLabel->setString(fmt::format("FRAMES: {}", st.frames.size()).c_str());
         }
     }
 
-    void onToggleSpam(CCObject*) {
-        auto& st = getAssistState();
-        st.spamEnabled = !st.spamEnabled;
-        st.spamTimer = 0.f;
-        st.spamHolding = false;
-        if (st.spamEnabled) {
-            st.straightFlyEnabled = false;
+    void onToggleRecord(CCObject*) {
+        auto& st = getMacroState();
+        st.recording = !st.recording;
+        if (st.recording) {
+            st.playing = false;
+            st.elapsed = 0.f;
+            st.playIndex = 0;
+            st.frames.clear();
         }
+        refreshStatus();
     }
 
-    void onToggleStraightFly(CCObject*) {
-        auto& st = getAssistState();
-        st.straightFlyEnabled = !st.straightFlyEnabled;
-        st.flyHolding = false;
-        if (st.straightFlyEnabled) {
-            st.spamEnabled = false;
+    void onTogglePlay(CCObject*) {
+        auto& st = getMacroState();
+        if (st.frames.empty()) {
+            st.playing = false;
+            refreshStatus();
+            return;
         }
-    }
-
-    void onDecreaseDelay(CCObject*) {
-        auto& st = getAssistState();
-        st.spamDelayMs = std::max(5, st.spamDelayMs - 5);
-        updateDelayText();
-    }
-
-    void onIncreaseDelay(CCObject*) {
-        auto& st = getAssistState();
-        st.spamDelayMs = std::min(500, st.spamDelayMs + 5);
-        updateDelayText();
+        st.playing = !st.playing;
+        if (st.playing) {
+            st.recording = false;
+            st.elapsed = 0.f;
+            st.playIndex = 0;
+        }
+        refreshStatus();
     }
 
     bool init(float width, float height) {
         if (!Popup::init(width, height)) return false;
 
-        this->setTitle("ZAP spam");
+        this->setTitle("ZAPbot");
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
-        auto& st = getAssistState();
+        auto& st = getMacroState();
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        // Hàng 1: Auto Spam (Wave đều)
-        auto spamToggle = CCMenuItemToggler::createWithStandardSprites(
+        auto recToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapSpamPopup::onToggleSpam),
+            menu_selector(ZapbotMacroPopup::onToggleRecord),
             0.7f
         );
-        spamToggle->toggle(st.spamEnabled);
-        spamToggle->setPosition({ center.x - 75.f, center.y + 22.f });
-        menu->addChild(spamToggle);
+        recToggle->toggle(st.recording);
+        recToggle->setPosition({ center.x - 75.f, center.y + 20.f });
+        menu->addChild(recToggle);
 
-        auto spamText = CCLabelBMFont::create("Auto Spam (Wave)", "bigFont.fnt");
-        spamText->setScale(0.36f);
-        spamText->setAnchorPoint({ 0.f, 0.5f });
-        spamText->setPosition({ center.x - 52.f, center.y + 22.f });
-        this->addChild(spamText, 10);
+        auto recLabel = CCLabelBMFont::create("RECORD", "bigFont.fnt");
+        recLabel->setScale(0.36f);
+        recLabel->setAnchorPoint({ 0.f, 0.5f });
+        recLabel->setPosition({ center.x - 52.f, center.y + 20.f });
+        this->addChild(recLabel, 10);
 
-        // Hàng 2: Chỉnh Delay (ms)
-        auto delayTitle = CCLabelBMFont::create("Delay:", "bigFont.fnt");
-        delayTitle->setScale(0.34f);
-        delayTitle->setAnchorPoint({ 0.f, 0.5f });
-        delayTitle->setPosition({ center.x - 86.f, center.y - 6.f });
-        this->addChild(delayTitle, 10);
-
-        auto minusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-        minusSpr->setScale(0.8f);
-        auto minusBtn = CCMenuItemSpriteExtra::create(
-            minusSpr,
+        auto playToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapSpamPopup::onDecreaseDelay)
-        );
-        minusBtn->setPosition({ center.x - 10.f, center.y - 6.f });
-        menu->addChild(minusBtn);
-
-        m_delayLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_delayLabel->setScale(0.45f);
-        m_delayLabel->setPosition({ center.x + 32.f, center.y - 6.f });
-        this->addChild(m_delayLabel, 10);
-        updateDelayText();
-
-        auto plusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-        plusSpr->setScale(0.8f);
-        auto plusBtn = CCMenuItemSpriteExtra::create(
-            plusSpr,
-            this,
-            menu_selector(ZapSpamPopup::onIncreaseDelay)
-        );
-        plusBtn->setPosition({ center.x + 74.f, center.y - 6.f });
-        menu->addChild(plusBtn);
-
-        // Hàng 3: Straight Fly (Ship bay thẳng)
-        auto flyToggle = CCMenuItemToggler::createWithStandardSprites(
-            this,
-            menu_selector(ZapSpamPopup::onToggleStraightFly),
+            menu_selector(ZapbotMacroPopup::onTogglePlay),
             0.7f
         );
-        flyToggle->toggle(st.straightFlyEnabled);
-        flyToggle->setPosition({ center.x - 75.f, center.y - 34.f });
-        menu->addChild(flyToggle);
+        playToggle->toggle(st.playing);
+        playToggle->setPosition({ center.x - 75.f, center.y - 12.f });
+        menu->addChild(playToggle);
 
-        auto flyText = CCLabelBMFont::create("Straight Fly (Ship)", "bigFont.fnt");
-        flyText->setScale(0.36f);
-        flyText->setAnchorPoint({ 0.f, 0.5f });
-        flyText->setPosition({ center.x - 52.f, center.y - 34.f });
-        this->addChild(flyText, 10);
+        auto playLabel = CCLabelBMFont::create("PLAY", "bigFont.fnt");
+        playLabel->setScale(0.36f);
+        playLabel->setAnchorPoint({ 0.f, 0.5f });
+        playLabel->setPosition({ center.x - 52.f, center.y - 12.f });
+        this->addChild(playLabel, 10);
+
+        m_statusLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_statusLabel->setScale(0.36f);
+        m_statusLabel->setPosition({ center.x, center.y - 42.f });
+        this->addChild(m_statusLabel, 10);
+        refreshStatus();
 
         this->addChild(menu, 20);
         return true;
     }
 
 public:
-    static ZapSpamPopup* create() {
-        auto ret = new ZapSpamPopup();
-        if (ret && ret->init(230.f, 145.f)) {
+    static ZapbotMacroPopup* create() {
+        auto ret = new ZapbotMacroPopup();
+        if (ret && ret->init(220.f, 145.f)) {
             ret->autorelease();
             return ret;
         }
@@ -154,43 +133,50 @@ public:
     }
 };
 
-class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
-    void update(float dt) {
-        GJBaseGameLayer::update(dt);
-        auto& st = getAssistState();
-
-        // 1. Auto Spam Wave đều theo chu kỳ delay (ms)
-        if (st.spamEnabled) {
-            float intervalSec = static_cast<float>(st.spamDelayMs) / 1000.f;
-            st.spamTimer += dt;
-            if (st.spamTimer >= intervalSec) {
-                st.spamTimer = 0.f;
-                st.spamHolding = !st.spamHolding;
-                this->handleButton(st.spamHolding, 1, true);
-            }
-        } else if (st.spamHolding) {
-            st.spamHolding = false;
-            this->handleButton(false, 1, true);
-        }
-
-        // 2. Straight Fly giữ ship cân bằng theo vận tốc dọc
-        if (st.straightFlyEnabled && m_player1) {
-            double vy = m_player1->m_yVelocity;
-            bool isUpsideDown = m_player1->m_isUpsideDown;
-            bool shouldHold = isUpsideDown ? (vy > 0.15) : (vy < -0.15);
-
-            if (shouldHold != st.flyHolding) {
-                st.flyHolding = shouldHold;
-                this->handleButton(st.flyHolding, 1, true);
-            }
-        } else if (st.flyHolding) {
-            st.flyHolding = false;
-            this->handleButton(false, 1, true);
+class $modify(ZapbotMacroPlayLayer, PlayLayer) {
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        auto& st = getMacroState();
+        st.elapsed = 0.f;
+        st.playIndex = 0;
+        if (st.recording) {
+            st.frames.clear();
         }
     }
 };
 
-class $modify(ZapSpamPauseLayer, PauseLayer) {
+class $modify(ZapbotMacroGameLayer, GJBaseGameLayer) {
+    void handleButton(bool down, int button, bool isPlayer1) {
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        auto& st = getMacroState();
+        if (st.recording && !st.playing && isPlayer1) {
+            st.frames.push_back({ st.elapsed, down });
+        }
+    }
+
+    void update(float dt) {
+        GJBaseGameLayer::update(dt);
+        auto& st = getMacroState();
+
+        if (st.recording || st.playing) {
+            st.elapsed += dt;
+        }
+
+        if (st.playing && !st.frames.empty()) {
+            while (st.playIndex < st.frames.size() && st.frames[st.playIndex].time <= st.elapsed) {
+                this->handleButton(st.frames[st.playIndex].down, 1, true);
+                ++st.playIndex;
+            }
+            if (st.playIndex >= st.frames.size()) {
+                st.playing = false;
+                st.playIndex = 0;
+                this->handleButton(false, 1, true);
+            }
+        }
+    }
+};
+
+class $modify(ZapbotMacroPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
@@ -215,20 +201,20 @@ class $modify(ZapSpamPauseLayer, PauseLayer) {
         auto btn = CCMenuItemSpriteExtra::create(
             blackBox,
             this,
-            menu_selector(ZapSpamPauseLayer::onOpenAssist)
+            menu_selector(ZapbotMacroPauseLayer::onOpenMacro)
         );
-        btn->setID("zapspam-assist-btn"_spr);
+        btn->setID("zapbot-macro-btn"_spr);
         btn->setPosition({ winSize.width - 34.f, winSize.height * 0.43f });
 
         auto menu = CCMenu::create();
-        menu->setID("zapspam-toggle-menu"_spr);
+        menu->setID("zapbot-macro-menu"_spr);
         menu->setPosition({ 0.f, 0.f });
         menu->addChild(btn);
         this->addChild(menu, 20);
     }
 
-    void onOpenAssist(CCObject*) {
-        if (auto popup = ZapSpamPopup::create()) {
+    void onOpenMacro(CCObject*) {
+        if (auto popup = ZapbotMacroPopup::create()) {
             popup->show();
         }
     }
