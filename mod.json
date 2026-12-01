@@ -7,8 +7,8 @@
 		"ios": "2.2081"
 	},
 	"version": "v1.0.0",
-	"id": "meogaming2025.zapspam",
-	"name": "ZAP spam",
+	"id": "meogaming2025.zapbot",
+	"name": "ZAPbot",
 	"developer": "Meogaming2206",
-	"description": "Auto spam wave, delay control & straight fly"
+	"description": "Macro recorder & player with standard toggles"
 }
