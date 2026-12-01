@@ -1,17 +1,14 @@
 {
-    "geode": "6.0.0",
-    "gd": {
-        "win": "2.2091",
-        "android": "2.2091",
-        "mac": "2.2091",
-        "ios": "2.2091"
-    },
-    "id": "meogaming2025.zapbot",
-    "name": "ZAPbot",
-    "version": "v1.0.0",
-    "developer": "Meogaming2206",
-    "description": "Test build - description pending completion.",
-    "dependencies": {
-        "geode.node-ids": ">=v1.23.3"
-    }
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2081",
+		"ios": "2.2081"
+	},
+	"version": "v1.0.0",
+	"id": "meogaming2025.zapspam",
+	"name": "ZAP spam",
+	"developer": "Meogaming2206",
+	"description": "Auto spam wave, delay control & straight fly"
 }
