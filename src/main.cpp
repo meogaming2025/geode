@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <algorithm>
@@ -14,7 +15,7 @@ struct ZapState {
 
     int beatIntervalMs = 20;
     float runClock = 0.f;
-    float lastAcceptedEventTime = -10.f;
+    float lastAcceptedEventTime = -999.f;
     bool lastAcceptedState = false;
     bool bypassHook = false;
 
@@ -47,7 +48,7 @@ protected:
     void onToggleSpamAssist(CCObject*) {
         auto& st = getZapState();
         st.spamAssistEnabled = !st.spamAssistEnabled;
-        st.lastAcceptedEventTime = -10.f;
+        st.lastAcceptedEventTime = -999.f;
         st.lastAcceptedState = false;
         if (st.spamAssistEnabled) {
             st.straightShipEnabled = false;
@@ -212,6 +213,17 @@ public:
     }
 };
 
+class $modify(ZapSpamPlayLayer, PlayLayer) {
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        auto& st = getZapState();
+        st.runClock = 0.f;
+        st.lastAcceptedEventTime = -999.f;
+        st.lastAcceptedState = false;
+        st.shipDown = false;
+    }
+};
+
 class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
         auto& st = getZapState();
@@ -221,17 +233,17 @@ class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
             return;
         }
 
-        // Bỏ qua tín hiệu trùng trạng thái liên tiếp để alt spam không bị dội nút
         if (down == st.lastAcceptedState) {
             return;
         }
 
-        float stepSec = static_cast<float>(st.beatIntervalMs) / 1000.f;
-        float elapsedSinceLast = st.runClock - st.lastAcceptedEventTime;
-
-        // Căn nhịp theo bước thời gian tối thiểu để người chơi spam đều tay hơn
-        if (elapsedSinceLast < stepSec * 0.75f) {
-            return;
+        // Nhịp nhấn xuống (down = true) luôn đi thẳng ngay không qua bộ lọc trễ
+        if (!down) {
+            float stepSec = static_cast<float>(st.beatIntervalMs) / 1000.f;
+            float elapsedSinceLast = st.runClock - st.lastAcceptedEventTime;
+            if (elapsedSinceLast < stepSec * 0.25f) {
+                return;
+            }
         }
 
         st.lastAcceptedEventTime = st.runClock;
