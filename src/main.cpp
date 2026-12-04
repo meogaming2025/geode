@@ -1,130 +1,207 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
-#include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
-#include <vector>
+#include <algorithm>
+#include <cmath>
 
 using namespace geode::prelude;
 
-struct MacroFrame {
-    float time;
-    bool down;
+struct ControlState {
+    bool altSpamEnabled = false;
+    bool straightShipEnabled = false;
+    bool expandFramesEnabled = true;
+
+    int spamIntervalMs = 20;
+    float spamAccumulator = 0.f;
+    bool spamDown = false;
+
+    int maxFrameWindowMs = 60;
+    bool shipDown = false;
 };
 
-struct MacroState {
-    bool recording = false;
-    bool playing = false;
-    float elapsed = 0.f;
-    size_t playIndex = 0;
-    std::vector<MacroFrame> frames;
-};
-
-static MacroState& getMacroState() {
-    static MacroState state;
+static ControlState& getControlState() {
+    static ControlState state;
     return state;
 }
 
-class ZapbotMacroPopup : public geode::Popup {
+class ZapControlPopup : public geode::Popup {
 protected:
-    CCLabelBMFont* m_statusLabel = nullptr;
+    CCLabelBMFont* m_spamLabel = nullptr;
+    CCLabelBMFont* m_frameLabel = nullptr;
 
-    void refreshStatus() {
-        if (!m_statusLabel) return;
-        auto& st = getMacroState();
-        if (st.recording) {
-            m_statusLabel->setString(fmt::format("REC ({})", st.frames.size()).c_str());
-        } else if (st.playing) {
-            m_statusLabel->setString(fmt::format("PLAY ({})", st.frames.size()).c_str());
-        } else {
-            m_statusLabel->setString(fmt::format("FRAMES: {}", st.frames.size()).c_str());
+    void updateSpamText() {
+        if (m_spamLabel) {
+            m_spamLabel->setString(fmt::format("{} ms", getControlState().spamIntervalMs).c_str());
         }
     }
 
-    void onToggleRecord(CCObject*) {
-        auto& st = getMacroState();
-        st.recording = !st.recording;
-        if (st.recording) {
-            st.playing = false;
-            st.elapsed = 0.f;
-            st.playIndex = 0;
-            st.frames.clear();
+    void updateFrameText() {
+        if (m_frameLabel) {
+            m_frameLabel->setString(fmt::format("{} ms", getControlState().maxFrameWindowMs).c_str());
         }
-        refreshStatus();
     }
 
-    void onTogglePlay(CCObject*) {
-        auto& st = getMacroState();
-        if (st.frames.empty()) {
-            st.playing = false;
-            refreshStatus();
-            return;
+    void onToggleAltSpam(CCObject*) {
+        auto& st = getControlState();
+        st.altSpamEnabled = !st.altSpamEnabled;
+        st.spamAccumulator = 0.f;
+        st.spamDown = false;
+        if (st.altSpamEnabled) {
+            st.straightShipEnabled = false;
         }
-        st.playing = !st.playing;
-        if (st.playing) {
-            st.recording = false;
-            st.elapsed = 0.f;
-            st.playIndex = 0;
+    }
+
+    void onToggleStraightShip(CCObject*) {
+        auto& st = getControlState();
+        st.straightShipEnabled = !st.straightShipEnabled;
+        st.shipDown = false;
+        if (st.straightShipEnabled) {
+            st.altSpamEnabled = false;
         }
-        refreshStatus();
+    }
+
+    void onToggleExpandFrames(CCObject*) {
+        auto& st = getControlState();
+        st.expandFramesEnabled = !st.expandFramesEnabled;
+    }
+
+    void onDecSpam(CCObject*) {
+        auto& st = getControlState();
+        st.spamIntervalMs = std::max(5, st.spamIntervalMs - 5);
+        updateSpamText();
+    }
+
+    void onIncSpam(CCObject*) {
+        auto& st = getControlState();
+        st.spamIntervalMs = std::min(250, st.spamIntervalMs + 5);
+        updateSpamText();
+    }
+
+    void onDecFrame(CCObject*) {
+        auto& st = getControlState();
+        st.maxFrameWindowMs = std::max(16, st.maxFrameWindowMs - 4);
+        updateFrameText();
+    }
+
+    void onIncFrame(CCObject*) {
+        auto& st = getControlState();
+        st.maxFrameWindowMs = std::min(120, st.maxFrameWindowMs + 4);
+        updateFrameText();
     }
 
     bool init(float width, float height) {
         if (!Popup::init(width, height)) return false;
 
-        this->setTitle("ZAPbot");
+        this->setTitle("ZAP Control");
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
         auto center = CCPoint{ winSize.width * 0.5f, winSize.height * 0.5f };
-        auto& st = getMacroState();
+        auto& st = getControlState();
 
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        auto recToggle = CCMenuItemToggler::createWithStandardSprites(
+        // 1. Alt Spam (Wave đều hơn)
+        auto spamToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapbotMacroPopup::onToggleRecord),
-            0.7f
+            menu_selector(ZapControlPopup::onToggleAltSpam),
+            0.68f
         );
-        recToggle->toggle(st.recording);
-        recToggle->setPosition({ center.x - 75.f, center.y + 20.f });
-        menu->addChild(recToggle);
+        spamToggle->toggle(st.altSpamEnabled);
+        spamToggle->setPosition({ center.x - 95.f, center.y + 42.f });
+        menu->addChild(spamToggle);
 
-        auto recLabel = CCLabelBMFont::create("RECORD", "bigFont.fnt");
-        recLabel->setScale(0.36f);
-        recLabel->setAnchorPoint({ 0.f, 0.5f });
-        recLabel->setPosition({ center.x - 52.f, center.y + 20.f });
-        this->addChild(recLabel, 10);
+        auto spamTitle = CCLabelBMFont::create("Alt Spam Wave", "bigFont.fnt");
+        spamTitle->setScale(0.32f);
+        spamTitle->setAnchorPoint({ 0.f, 0.5f });
+        spamTitle->setPosition({ center.x - 74.f, center.y + 42.f });
+        this->addChild(spamTitle, 10);
 
-        auto playToggle = CCMenuItemToggler::createWithStandardSprites(
+        auto sMinusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
+        sMinusSpr->setScale(0.75f);
+        auto sMinusBtn = CCMenuItemSpriteExtra::create(
+            sMinusSpr, this, menu_selector(ZapControlPopup::onDecSpam)
+        );
+        sMinusBtn->setPosition({ center.x + 28.f, center.y + 42.f });
+        menu->addChild(sMinusBtn);
+
+        m_spamLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_spamLabel->setScale(0.38f);
+        m_spamLabel->setPosition({ center.x + 62.f, center.y + 42.f });
+        this->addChild(m_spamLabel, 10);
+        updateSpamText();
+
+        auto sPlusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
+        sPlusSpr->setScale(0.75f);
+        auto sPlusBtn = CCMenuItemSpriteExtra::create(
+            sPlusSpr, this, menu_selector(ZapControlPopup::onIncSpam)
+        );
+        sPlusBtn->setPosition({ center.x + 96.f, center.y + 42.f });
+        menu->addChild(sPlusBtn);
+
+        // 2. Mở rộng frame
+        auto frameToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
-            menu_selector(ZapbotMacroPopup::onTogglePlay),
-            0.7f
+            menu_selector(ZapControlPopup::onToggleExpandFrames),
+            0.68f
         );
-        playToggle->toggle(st.playing);
-        playToggle->setPosition({ center.x - 75.f, center.y - 12.f });
-        menu->addChild(playToggle);
+        frameToggle->toggle(st.expandFramesEnabled);
+        frameToggle->setPosition({ center.x - 95.f, center.y + 6.f });
+        menu->addChild(frameToggle);
 
-        auto playLabel = CCLabelBMFont::create("PLAY", "bigFont.fnt");
-        playLabel->setScale(0.36f);
-        playLabel->setAnchorPoint({ 0.f, 0.5f });
-        playLabel->setPosition({ center.x - 52.f, center.y - 12.f });
-        this->addChild(playLabel, 10);
+        auto frameTitle = CCLabelBMFont::create("Expand Frame", "bigFont.fnt");
+        frameTitle->setScale(0.32f);
+        frameTitle->setAnchorPoint({ 0.f, 0.5f });
+        frameTitle->setPosition({ center.x - 74.f, center.y + 6.f });
+        this->addChild(frameTitle, 10);
 
-        m_statusLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_statusLabel->setScale(0.36f);
-        m_statusLabel->setPosition({ center.x, center.y - 42.f });
-        this->addChild(m_statusLabel, 10);
-        refreshStatus();
+        auto fMinusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
+        fMinusSpr->setScale(0.75f);
+        auto fMinusBtn = CCMenuItemSpriteExtra::create(
+            fMinusSpr, this, menu_selector(ZapControlPopup::onDecFrame)
+        );
+        fMinusBtn->setPosition({ center.x + 28.f, center.y + 6.f });
+        menu->addChild(fMinusBtn);
+
+        m_frameLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        m_frameLabel->setScale(0.38f);
+        m_frameLabel->setPosition({ center.x + 62.f, center.y + 6.f });
+        this->addChild(m_frameLabel, 10);
+        updateFrameText();
+
+        auto fPlusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
+        fPlusSpr->setScale(0.75f);
+        auto fPlusBtn = CCMenuItemSpriteExtra::create(
+            fPlusSpr, this, menu_selector(ZapControlPopup::onIncFrame)
+        );
+        fPlusBtn->setPosition({ center.x + 96.f, center.y + 6.f });
+        menu->addChild(fPlusBtn);
+
+        // 3. Điều khiển ship thẳng hơn
+        auto shipToggle = CCMenuItemToggler::createWithStandardSprites(
+            this,
+            menu_selector(ZapControlPopup::onToggleStraightShip),
+            0.68f
+        );
+        shipToggle->toggle(st.straightShipEnabled);
+        shipToggle->setPosition({ center.x - 95.f, center.y - 30.f });
+        menu->addChild(shipToggle);
+
+        auto shipTitle = CCLabelBMFont::create("Straight Ship", "bigFont.fnt");
+        shipTitle->setScale(0.32f);
+        shipTitle->setAnchorPoint({ 0.f, 0.5f });
+        shipTitle->setPosition({ center.x - 74.f, center.y - 30.f });
+        this->addChild(shipTitle, 10);
 
         this->addChild(menu, 20);
         return true;
     }
 
 public:
-    static ZapbotMacroPopup* create() {
-        auto ret = new ZapbotMacroPopup();
-        if (ret && ret->init(220.f, 145.f)) {
+    static ZapControlPopup* create() {
+        auto ret = new ZapControlPopup();
+        if (ret && ret->init(255.f, 165.f)) {
             ret->autorelease();
             return ret;
         }
@@ -133,50 +210,57 @@ public:
     }
 };
 
-class $modify(ZapbotMacroPlayLayer, PlayLayer) {
-    void resetLevel() {
-        PlayLayer::resetLevel();
-        auto& st = getMacroState();
-        st.elapsed = 0.f;
-        st.playIndex = 0;
-        if (st.recording) {
-            st.frames.clear();
-        }
-    }
-};
-
-class $modify(ZapbotMacroGameLayer, GJBaseGameLayer) {
-    void handleButton(bool down, int button, bool isPlayer1) {
-        GJBaseGameLayer::handleButton(down, button, isPlayer1);
-        auto& st = getMacroState();
-        if (st.recording && !st.playing && isPlayer1) {
-            st.frames.push_back({ st.elapsed, down });
-        }
-    }
-
+class $modify(ZapControlGameLayer, GJBaseGameLayer) {
     void update(float dt) {
-        GJBaseGameLayer::update(dt);
-        auto& st = getMacroState();
-
-        if (st.recording || st.playing) {
-            st.elapsed += dt;
+        auto& st = getControlState();
+        float clampedDt = dt;
+        if (st.expandFramesEnabled) {
+            float maxStep = static_cast<float>(st.maxFrameWindowMs) / 1000.f;
+            clampedDt = std::min(dt, maxStep);
         }
 
-        if (st.playing && !st.frames.empty()) {
-            while (st.playIndex < st.frames.size() && st.frames[st.playIndex].time <= st.elapsed) {
-                this->handleButton(st.frames[st.playIndex].down, 1, true);
-                ++st.playIndex;
+        GJBaseGameLayer::update(clampedDt);
+
+        // Alt Spam wave đều theo bộ tích lũy thời gian
+        if (st.altSpamEnabled) {
+            float stepSec = static_cast<float>(st.spamIntervalMs) / 1000.f;
+            st.spamAccumulator += clampedDt;
+            bool toggled = false;
+            while (st.spamAccumulator >= stepSec) {
+                st.spamAccumulator -= stepSec;
+                st.spamDown = !st.spamDown;
+                toggled = true;
             }
-            if (st.playIndex >= st.frames.size()) {
-                st.playing = false;
-                st.playIndex = 0;
-                this->handleButton(false, 1, true);
+            if (toggled) {
+                this->handleButton(st.spamDown, 1, true);
             }
+        } else if (st.spamDown) {
+            st.spamDown = false;
+            this->handleButton(false, 1, true);
+        }
+
+        // Điều khiển ship thẳng hơn bằng dải vận tốc dọc nhỏ quanh 0
+        if (st.straightShipEnabled && m_player1) {
+            double vy = m_player1->m_yVelocity;
+            bool upsideDown = m_player1->m_isUpsideDown;
+            bool nextHold = st.shipDown;
+
+            if (std::abs(vy) > 0.08) {
+                nextHold = upsideDown ? (vy > 0.08) : (vy < -0.08);
+            }
+
+            if (nextHold != st.shipDown) {
+                st.shipDown = nextHold;
+                this->handleButton(st.shipDown, 1, true);
+            }
+        } else if (st.shipDown) {
+            st.shipDown = false;
+            this->handleButton(false, 1, true);
         }
     }
 };
 
-class $modify(ZapbotMacroPauseLayer, PauseLayer) {
+class $modify(ZapControlPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
@@ -201,20 +285,20 @@ class $modify(ZapbotMacroPauseLayer, PauseLayer) {
         auto btn = CCMenuItemSpriteExtra::create(
             blackBox,
             this,
-            menu_selector(ZapbotMacroPauseLayer::onOpenMacro)
+            menu_selector(ZapControlPauseLayer::onOpenControl)
         );
-        btn->setID("zapbot-macro-btn"_spr);
+        btn->setID("zapcontrol-menu-btn"_spr);
         btn->setPosition({ winSize.width - 34.f, winSize.height * 0.43f });
 
         auto menu = CCMenu::create();
-        menu->setID("zapbot-macro-menu"_spr);
+        menu->setID("zapcontrol-menu"_spr);
         menu->setPosition({ 0.f, 0.f });
         menu->addChild(btn);
         this->addChild(menu, 20);
     }
 
-    void onOpenMacro(CCObject*) {
-        if (auto popup = ZapbotMacroPopup::create()) {
+    void onOpenControl(CCObject*) {
+        if (auto popup = ZapControlPopup::create()) {
             popup->show();
         }
     }
