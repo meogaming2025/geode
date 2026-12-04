@@ -5,22 +5,21 @@
 #include <Geode/ui/Popup.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string>
 
 using namespace geode::prelude;
 
 struct ZapState {
     bool tpsBypassEnabled = true;
     int tpsValue = 240;
-    float tpsAccumulator = 0.f;
 
     bool spamAssistEnabled = false;
     bool straightShipEnabled = false;
     bool expandFramesEnabled = true;
 
     int beatIntervalMs = 20;
-    float runClock = 0.f;
-    float lastAcceptedEventTime = -999.f;
-    bool lastAcceptedState = false;
+    bool lastInputState = false;
     bool bypassHook = false;
 
     int maxFrameWindowMs = 60;
@@ -32,15 +31,59 @@ static ZapState& getZapState() {
     return state;
 }
 
-class ZapSpamPopup : public geode::Popup {
+class ZapSpamPopup : public geode::Popup, public TextInputDelegate {
 protected:
-    CCLabelBMFont* m_tpsLabel = nullptr;
+    CCTextInputNode* m_tpsInput = nullptr;
     CCLabelBMFont* m_beatLabel = nullptr;
     CCLabelBMFont* m_frameLabel = nullptr;
 
-    void updateTpsText() {
-        if (m_tpsLabel) {
-            m_tpsLabel->setString(fmt::format("{}", getZapState().tpsValue).c_str());
+    int clampTps(int val) {
+        return std::max(30, std::min(2000, val));
+    }
+
+    void syncTpsInputText() {
+        if (m_tpsInput) {
+            m_tpsInput->setString(fmt::format("{}", getZapState().tpsValue).c_str());
+        }
+    }
+
+    void applyTpsFromInput() {
+        if (!m_tpsInput) return;
+        std::string raw = m_tpsInput->getString();
+        if (raw.empty()) {
+            syncTpsInputText();
+            return;
+        }
+        int parsed = std::atoi(raw.c_str());
+        auto& st = getZapState();
+        st.tpsValue = clampTps(parsed);
+        syncTpsInputText();
+    }
+
+    void textChanged(CCTextInputNode* input) override {
+        if (input != m_tpsInput) return;
+        std::string current = input->getString();
+        std::string digitsOnly;
+        digitsOnly.reserve(current.size());
+        for (char c : current) {
+            if (c >= '0' && c <= '9') {
+                digitsOnly.push_back(c);
+            }
+        }
+        if (digitsOnly != current) {
+            input->setString(digitsOnly.c_str());
+        }
+        if (!digitsOnly.empty()) {
+            int parsed = std::atoi(digitsOnly.c_str());
+            if (parsed >= 30 && parsed <= 2000) {
+                getZapState().tpsValue = parsed;
+            }
+        }
+    }
+
+    void textInputClosed(CCTextInputNode* input) override {
+        if (input == m_tpsInput) {
+            applyTpsFromInput();
         }
     }
 
@@ -57,34 +100,37 @@ protected:
     }
 
     void onToggleTps(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
         st.tpsBypassEnabled = !st.tpsBypassEnabled;
-        st.tpsAccumulator = 0.f;
     }
 
     void onDecTps(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
-        st.tpsValue = std::max(60, st.tpsValue - 60);
-        updateTpsText();
+        st.tpsValue = clampTps(st.tpsValue - 60);
+        syncTpsInputText();
     }
 
     void onIncTps(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
-        st.tpsValue = std::min(960, st.tpsValue + 60);
-        updateTpsText();
+        st.tpsValue = clampTps(st.tpsValue + 60);
+        syncTpsInputText();
     }
 
     void onToggleSpamAssist(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
         st.spamAssistEnabled = !st.spamAssistEnabled;
-        st.lastAcceptedEventTime = -999.f;
-        st.lastAcceptedState = false;
+        st.lastInputState = false;
         if (st.spamAssistEnabled) {
             st.straightShipEnabled = false;
         }
     }
 
     void onToggleStraightShip(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
         st.straightShipEnabled = !st.straightShipEnabled;
         st.shipDown = false;
@@ -94,6 +140,7 @@ protected:
     }
 
     void onToggleExpandFrames(CCObject*) {
+        applyTpsFromInput();
         auto& st = getZapState();
         st.expandFramesEnabled = !st.expandFramesEnabled;
     }
@@ -134,134 +181,138 @@ protected:
         auto menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
 
-        // 1. TPS Bypass (mặc định 240)
         auto tpsToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
             menu_selector(ZapSpamPopup::onToggleTps),
             0.65f
         );
         tpsToggle->toggle(st.tpsBypassEnabled);
-        tpsToggle->setPosition({ center.x - 102.f, center.y + 52.f });
+        tpsToggle->setPosition({ center.x - 106.f, center.y + 52.f });
         menu->addChild(tpsToggle);
 
-        auto tpsTitle = CCLabelBMFont::create("TPS Bypass", "bigFont.fnt");
+        auto tpsTitle = CCLabelBMFont::create("TPS", "bigFont.fnt");
         tpsTitle->setScale(0.30f);
         tpsTitle->setAnchorPoint({ 0.f, 0.5f });
-        tpsTitle->setPosition({ center.x - 82.f, center.y + 52.f });
+        tpsTitle->setPosition({ center.x - 86.f, center.y + 52.f });
         this->addChild(tpsTitle, 10);
 
         auto tMinusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-        tMinusSpr->setScale(0.72f);
+        tMinusSpr->setScale(0.70f);
         auto tMinusBtn = CCMenuItemSpriteExtra::create(
             tMinusSpr, this, menu_selector(ZapSpamPopup::onDecTps)
         );
-        tMinusBtn->setPosition({ center.x + 26.f, center.y + 52.f });
+        tMinusBtn->setPosition({ center.x - 22.f, center.y + 52.f });
         menu->addChild(tMinusBtn);
 
-        m_tpsLabel = CCLabelBMFont::create("", "goldFont.fnt");
-        m_tpsLabel->setScale(0.36f);
-        m_tpsLabel->setPosition({ center.x + 62.f, center.y + 52.f });
-        this->addChild(m_tpsLabel, 10);
-        updateTpsText();
+        auto inputBg = CCLayerColor::create({ 25, 25, 25, 220 }, 54.f, 20.f);
+        inputBg->ignoreAnchorPointForPosition(false);
+        inputBg->setAnchorPoint({ 0.5f, 0.5f });
+        inputBg->setPosition({ center.x + 28.f, center.y + 52.f });
+        this->addChild(inputBg, 9);
+
+        m_tpsInput = CCTextInputNode::create(50.f, 20.f, "240", "goldFont.fnt");
+        m_tpsInput->setDelegate(this);
+        m_tpsInput->setMaxLabelLength(4);
+        m_tpsInput->setAllowedChars("0123456789");
+        m_tpsInput->setPosition({ center.x + 28.f, center.y + 52.f });
+        this->addChild(m_tpsInput, 11);
+        syncTpsInputText();
 
         auto tPlusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-        tPlusSpr->setScale(0.72f);
+        tPlusSpr->setScale(0.70f);
         auto tPlusBtn = CCMenuItemSpriteExtra::create(
             tPlusSpr, this, menu_selector(ZapSpamPopup::onIncTps)
         );
-        tPlusBtn->setPosition({ center.x + 98.f, center.y + 52.f });
+        tPlusBtn->setPosition({ center.x + 78.f, center.y + 52.f });
         menu->addChild(tPlusBtn);
 
-        // 2. Hỗ trợ nhịp Alt Spam khi người chơi tự bấm
         auto spamToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
             menu_selector(ZapSpamPopup::onToggleSpamAssist),
             0.65f
         );
         spamToggle->toggle(st.spamAssistEnabled);
-        spamToggle->setPosition({ center.x - 102.f, center.y + 20.f });
+        spamToggle->setPosition({ center.x - 106.f, center.y + 20.f });
         menu->addChild(spamToggle);
 
         auto spamTitle = CCLabelBMFont::create("Alt Spam Assist", "bigFont.fnt");
         spamTitle->setScale(0.30f);
         spamTitle->setAnchorPoint({ 0.f, 0.5f });
-        spamTitle->setPosition({ center.x - 82.f, center.y + 20.f });
+        spamTitle->setPosition({ center.x - 86.f, center.y + 20.f });
         this->addChild(spamTitle, 10);
 
         auto bMinusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-        bMinusSpr->setScale(0.72f);
+        bMinusSpr->setScale(0.70f);
         auto bMinusBtn = CCMenuItemSpriteExtra::create(
             bMinusSpr, this, menu_selector(ZapSpamPopup::onDecBeat)
         );
-        bMinusBtn->setPosition({ center.x + 26.f, center.y + 20.f });
+        bMinusBtn->setPosition({ center.x + 24.f, center.y + 20.f });
         menu->addChild(bMinusBtn);
 
         m_beatLabel = CCLabelBMFont::create("", "goldFont.fnt");
         m_beatLabel->setScale(0.36f);
-        m_beatLabel->setPosition({ center.x + 62.f, center.y + 20.f });
+        m_beatLabel->setPosition({ center.x + 58.f, center.y + 20.f });
         this->addChild(m_beatLabel, 10);
         updateBeatText();
 
         auto bPlusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-        bPlusSpr->setScale(0.72f);
+        bPlusSpr->setScale(0.70f);
         auto bPlusBtn = CCMenuItemSpriteExtra::create(
             bPlusSpr, this, menu_selector(ZapSpamPopup::onIncBeat)
         );
-        bPlusBtn->setPosition({ center.x + 98.f, center.y + 20.f });
+        bPlusBtn->setPosition({ center.x + 92.f, center.y + 20.f });
         menu->addChild(bPlusBtn);
 
-        // 3. Mở rộng frame
         auto frameToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
             menu_selector(ZapSpamPopup::onToggleExpandFrames),
             0.65f
         );
         frameToggle->toggle(st.expandFramesEnabled);
-        frameToggle->setPosition({ center.x - 102.f, center.y - 12.f });
+        frameToggle->setPosition({ center.x - 106.f, center.y - 12.f });
         menu->addChild(frameToggle);
 
         auto frameTitle = CCLabelBMFont::create("Expand Frame", "bigFont.fnt");
         frameTitle->setScale(0.30f);
         frameTitle->setAnchorPoint({ 0.f, 0.5f });
-        frameTitle->setPosition({ center.x - 82.f, center.y - 12.f });
+        frameTitle->setPosition({ center.x - 86.f, center.y - 12.f });
         this->addChild(frameTitle, 10);
 
         auto fMinusSpr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-        fMinusSpr->setScale(0.72f);
+        fMinusSpr->setScale(0.70f);
         auto fMinusBtn = CCMenuItemSpriteExtra::create(
             fMinusSpr, this, menu_selector(ZapSpamPopup::onDecFrame)
         );
-        fMinusBtn->setPosition({ center.x + 26.f, center.y - 12.f });
+        fMinusBtn->setPosition({ center.x + 24.f, center.y - 12.f });
         menu->addChild(fMinusBtn);
 
         m_frameLabel = CCLabelBMFont::create("", "goldFont.fnt");
         m_frameLabel->setScale(0.36f);
-        m_frameLabel->setPosition({ center.x + 62.f, center.y - 12.f });
+        m_frameLabel->setPosition({ center.x + 58.f, center.y - 12.f });
         this->addChild(m_frameLabel, 10);
         updateFrameText();
 
         auto fPlusSpr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-        fPlusSpr->setScale(0.72f);
+        fPlusSpr->setScale(0.70f);
         auto fPlusBtn = CCMenuItemSpriteExtra::create(
             fPlusSpr, this, menu_selector(ZapSpamPopup::onIncFrame)
         );
-        fPlusBtn->setPosition({ center.x + 98.f, center.y - 12.f });
+        fPlusBtn->setPosition({ center.x + 92.f, center.y - 12.f });
         menu->addChild(fPlusBtn);
 
-        // 4. Điều khiển ship thẳng hơn
         auto shipToggle = CCMenuItemToggler::createWithStandardSprites(
             this,
             menu_selector(ZapSpamPopup::onToggleStraightShip),
             0.65f
         );
         shipToggle->toggle(st.straightShipEnabled);
-        shipToggle->setPosition({ center.x - 102.f, center.y - 44.f });
+        shipToggle->setPosition({ center.x - 106.f, center.y - 44.f });
         menu->addChild(shipToggle);
 
         auto shipTitle = CCLabelBMFont::create("Straight Ship", "bigFont.fnt");
         shipTitle->setScale(0.30f);
         shipTitle->setAnchorPoint({ 0.f, 0.5f });
-        shipTitle->setPosition({ center.x - 82.f, center.y - 44.f });
+        shipTitle->setPosition({ center.x - 86.f, center.y - 44.f });
         this->addChild(shipTitle, 10);
 
         this->addChild(menu, 20);
@@ -284,10 +335,7 @@ class $modify(ZapSpamPlayLayer, PlayLayer) {
     void resetLevel() {
         PlayLayer::resetLevel();
         auto& st = getZapState();
-        st.runClock = 0.f;
-        st.tpsAccumulator = 0.f;
-        st.lastAcceptedEventTime = -999.f;
-        st.lastAcceptedState = false;
+        st.lastInputState = false;
         st.shipDown = false;
     }
 };
@@ -301,21 +349,12 @@ class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
             return;
         }
 
-        if (down == st.lastAcceptedState) {
+        // Chỉ loại bỏ tín hiệu trùng trạng thái liên tiếp, không chặn nhịp nhấn hay nhả
+        if (down == st.lastInputState) {
             return;
         }
 
-        if (!down) {
-            float stepSec = static_cast<float>(st.beatIntervalMs) / 1000.f;
-            float elapsedSinceLast = st.runClock - st.lastAcceptedEventTime;
-            if (elapsedSinceLast < stepSec * 0.25f) {
-                return;
-            }
-        }
-
-        st.lastAcceptedEventTime = st.runClock;
-        st.lastAcceptedState = down;
-
+        st.lastInputState = down;
         st.bypassHook = true;
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
         st.bypassHook = false;
@@ -329,23 +368,12 @@ class $modify(ZapSpamGameLayer, GJBaseGameLayer) {
             clampedDt = std::min(dt, maxStep);
         }
 
-        st.runClock += clampedDt;
-
         if (st.tpsBypassEnabled && st.tpsValue > 0) {
             float tickSec = 1.f / static_cast<float>(st.tpsValue);
-            st.tpsAccumulator += clampedDt;
-            int steps = 0;
-            while (st.tpsAccumulator >= tickSec && steps < 16) {
-                st.tpsAccumulator -= tickSec;
-                GJBaseGameLayer::update(tickSec);
-                ++steps;
-            }
-            if (steps == 0) {
-                GJBaseGameLayer::update(clampedDt);
-            }
-        } else {
-            GJBaseGameLayer::update(clampedDt);
+            clampedDt = std::min(clampedDt, tickSec * 2.f);
         }
+
+        GJBaseGameLayer::update(clampedDt);
 
         if (st.straightShipEnabled && m_player1) {
             double vy = m_player1->m_yVelocity;
