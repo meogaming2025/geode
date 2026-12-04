@@ -7,8 +7,8 @@
 		"ios": "2.2081"
 	},
 	"version": "v1.0.0",
-	"id": "meogaming2025.zapbot",
-	"name": "ZAPbot",
+	"id": "meogaming2025.zapcontrol",
+	"name": "ZAP Control",
 	"developer": "Meogaming2206",
-	"description": "Macro recorder & player with standard toggles"
+	"description": "Even wave alt spam, frame step expansion & smoother straight ship"
 }
